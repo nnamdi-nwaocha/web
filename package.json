@@ -3,7 +3,10 @@
   "version": "1.0.0",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "types:generate": "npx -y pnpm@latest --dir apps/server exec nestjs-trpc generate",
+    "build:server": "npx -y pnpm@latest --dir apps/server run build",
+    "build:web": "npx -y pnpm@latest --dir apps/web run build",
+    "verify:contracts": "npm run types:generate && npm run build:server && npm run build:web"
   },
   "keywords": [],
   "author": "",

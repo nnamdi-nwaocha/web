@@ -1,5 +1,6 @@
-import { Router, Query, Mutation, Input } from 'nestjs-trpc';
+import { Router, Query, Mutation, Input, UseMiddlewares } from 'nestjs-trpc';
 import { z } from 'zod';
+import { ProtectedMiddleware } from '../trpc/protected.middleware';
 
 @Router({ alias: 'users' })
 export class UsersRouter {
@@ -16,6 +17,7 @@ export class UsersRouter {
       email: z.string().email(),
     }),
   })
+  @UseMiddlewares(ProtectedMiddleware)
   createUser(@Input() data: { username: string; email: string }) {
     return { id: '1', ...data };
   }

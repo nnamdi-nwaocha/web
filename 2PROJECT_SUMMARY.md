@@ -35,6 +35,19 @@ This project is a monorepo that demonstrates a minimal, working migration founda
   - `users.getUser` query
   - `users.createUser` mutation
 - Generated and re-exported `AppRouter` types so frontend can consume them safely
+- Added authorization middleware for protected procedures:
+  - `users.getUser` stays public
+  - `users.createUser` uses `ProtectedMiddleware`
+  - unauthorized requests return `UNAUTHORIZED`
+
+### The Bridge to Production: Protected Procedures
+
+This is the key migration bridge for NestJS teams. In REST, this role is usually handled by Guards. In tRPC with Nest integration, you can model the same concern with middleware at the procedure level.
+
+- `AppContext` now returns a nullable `user` (`AuthUser | null`) based on request auth data.
+- `ProtectedMiddleware` checks that `ctx.user` exists and throws `TRPCError({ code: 'UNAUTHORIZED' })` if missing.
+- The middleware is applied only to `users.createUser`, so the project demonstrates both public and protected routes side by side.
+- This pattern establishes context refinement as the app scales: public procedures handle nullable auth context, while protected procedures can rely on authenticated context.
 
 ### 3) Next.js client (`apps/web`)
 
@@ -98,4 +111,5 @@ Expected result:
 ## Notes
 
 - In this environment, `pnpm` was executed through `npx -y pnpm@latest ...` because global `pnpm` was unavailable.
-- Current `nestjs-trpc` setup used generated router types instead of `autoSchemaFile` in module options, while preserving the intended typed backend-to-frontend flow.
+- `nestjs-trpc` v2+ uses CLI-based generation (`npx nestjs-trpc generate`) to produce `AppRouter` types (here in `apps/server/src/@generated/server.ts`), then re-exports them for frontend type safety.
+- `autoSchemaFile` is not part of the main `nestjs-trpc` v2+ workflow; CLI generation is the intended best-practice path, especially for larger monorepos.
