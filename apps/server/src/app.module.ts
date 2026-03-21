@@ -4,6 +4,7 @@ import superjson from 'superjson';
 import { AppContext } from './trpc/app.context';
 import { ProtectedMiddleware } from './trpc/protected.middleware';
 import { UsersRouter } from './users/users.router';
+import { UsersService } from './users/users.service';
 
 @Module({
   imports: [
@@ -12,6 +13,6 @@ import { UsersRouter } from './users/users.router';
       transformer: superjson,
     }),
   ],
-  providers: [AppContext, ProtectedMiddleware, UsersRouter],
+  providers: [AppContext, ProtectedMiddleware, UsersService, UsersRouter],
 })
 export class AppModule {}

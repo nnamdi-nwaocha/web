@@ -5,10 +5,11 @@ import { TRPCModule } from 'nestjs-trpc';
 import { AppContext } from '../src/trpc/app.context';
 import { ProtectedMiddleware } from '../src/trpc/protected.middleware';
 import { UsersRouter } from '../src/users/users.router';
+import { UsersService } from '../src/users/users.service';
 
 @Module({
   imports: [TRPCModule.forRoot({ context: AppContext })],
-  providers: [AppContext, ProtectedMiddleware, UsersRouter],
+  providers: [AppContext, ProtectedMiddleware, UsersService, UsersRouter],
 })
 class TestAppModule {}
 

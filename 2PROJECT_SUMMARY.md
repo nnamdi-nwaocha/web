@@ -31,10 +31,10 @@ This project is a monorepo that demonstrates a minimal, working migration founda
   - `context: AppContext`
   - `transformer: superjson`
 - Added CORS in bootstrap so the frontend can call the API during dev
-- Added first router:
+- Added first router backed by a Nest service (same layering as REST: thin router, `UsersService` for logic):
   - `users.getUser` query
   - `users.createUser` mutation
-- Generated and re-exported `AppRouter` types so frontend can consume them safely
+- Generated `AppRouter` in `src/@generated/server.ts` and re-exported it from `trpc/schema.ts` (single stable import path for `@api/trpc/schema`)
 - Added authorization middleware for protected procedures:
   - `users.getUser` stays public
   - `users.createUser` uses `ProtectedMiddleware`
@@ -54,7 +54,6 @@ This is the key migration bridge for NestJS teams. In REST, this role is usually
 - Scaffolded Next.js app (TypeScript + App Router + `src/` layout)
 - Installed:
   - `@trpc/client`
-  - `@trpc/next`
   - `@trpc/react-query`
   - `@tanstack/react-query`
   - `superjson`
@@ -72,26 +71,34 @@ This is the key migration bridge for NestJS teams. In REST, this role is usually
   - `apps/server/src/app.module.ts`
   - `apps/server/src/main.ts`
   - `apps/server/src/trpc/app.context.ts`
+  - `apps/server/src/trpc/protected.middleware.ts`
+  - `apps/server/src/trpc/protected.middleware.spec.ts`
   - `apps/server/src/users/users.router.ts`
-  - `apps/server/src/trpc/schema.ts`
-  - `apps/server/src/trpc/index.ts`
+  - `apps/server/src/users/users.service.ts`
+  - `apps/server/src/trpc/schema.ts` (re-exports `AppRouter` from `@generated/server`)
+  - `apps/server/src/@generated/server.ts` (CLI output; do not edit by hand)
+  - `apps/server/test/app.e2e-spec.ts`
 - Frontend:
   - `apps/web/src/utils/trpc.ts`
   - `apps/web/src/app/providers.tsx`
   - `apps/web/src/app/page.tsx`
+  - `apps/web/src/app/page.test.tsx`
   - `apps/web/tsconfig.json`
+  - `apps/web/vitest.config.ts`
+  - `apps/web/vitest.setup.ts`
+- Quality gate scripts:
+  - `package.json` (`types:generate`, `build:server`, `build:web`, `verify:contracts`)
 
 ## How to run
 
 From separate terminals:
 
 1. Backend
-   - `cd apps/server`
-   - `npx -y pnpm@latest run start:dev`
-
+  - `cd apps/server`
+  - `npx -y pnpm@latest run start:dev`
 2. Frontend
-   - `cd apps/web`
-   - `npx -y pnpm@latest run dev`
+  - `cd apps/web`
+  - `npx -y pnpm@latest run dev`
 
 Then open:
 
@@ -108,8 +115,37 @@ Expected result:
 - tRPC endpoint responds with expected `users.getUser` payload
 - Frontend tRPC client can successfully fetch and render backend data
 
+## Testing and Quality Gates
+
+### Backend tests
+
+- Unit tests (`apps/server/src/trpc/protected.middleware.spec.ts`) validate:
+  - missing `ctx.user` throws `UNAUTHORIZED`
+  - valid `ctx.user` passes through `next()` with refined context
+- E2E tests (`apps/server/test/app.e2e-spec.ts`) validate:
+  - `users.getUser` works as a public query
+  - `users.createUser` returns `401 UNAUTHORIZED` without token
+  - `users.createUser` succeeds with `Authorization: Bearer demo-token`
+
+### Frontend smoke tests
+
+- Vitest + Testing Library setup validates homepage behavior:
+  - loading state renders while query is pending
+  - resolved state renders `John Doe`
+
+### Contract/build gate
+
+- Root verification command:
+  - `npm run verify:contracts`
+- This runs:
+  1. `types:generate` (`nestjs-trpc` CLI generation)
+  2. `build:server`
+  3. `build:web`
+- This provides a single CI-friendly check that schema generation and both builds remain in sync.
+
 ## Notes
 
 - In this environment, `pnpm` was executed through `npx -y pnpm@latest ...` because global `pnpm` was unavailable.
 - `nestjs-trpc` v2+ uses CLI-based generation (`npx nestjs-trpc generate`) to produce `AppRouter` types (here in `apps/server/src/@generated/server.ts`), then re-exports them for frontend type safety.
 - `autoSchemaFile` is not part of the main `nestjs-trpc` v2+ workflow; CLI generation is the intended best-practice path, especially for larger monorepos.
+
