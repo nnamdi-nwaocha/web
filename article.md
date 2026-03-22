@@ -4,7 +4,7 @@
 
 [YOUR SECTION — here are the ideas to hit:]
 - The specific pain point: you're working in a NestJS + Next.js monorepo, you change a response shape on the backend, and nothing tells you the frontend broke until runtime
-- tRPC doesn't replace NestJS — it replaces the HTTP contract layer (the part where REST loses type information)
+- tRPC doesn't replace NestJS, it replaces the HTTP contract layer (the part where REST loses type information)
 - What we're building: a monorepo with a NestJS tRPC backend and a Next.js frontend that shares types end-to-end
 - Brief mention of `nestjs-trpc` as the library that bridges NestJS's DI system with tRPC's router model
 
@@ -15,7 +15,7 @@
 Our application will have:
 
 - A **NestJS backend** exposing tRPC procedures at `/trpc` instead of REST endpoints
-- A **Next.js frontend** consuming those procedures with fully typed hooks — no manual type definitions, no casting
+- A **Next.js frontend** consuming those procedures with fully typed hooks, no manual type definitions, no casting
 - A **shared type contract** that breaks at compile time if the backend and frontend fall out of sync
 
 Here's the project structure:
@@ -36,7 +36,7 @@ trpc-migration/
 │   │       │   ├── users.service.ts
 │   │       │   └── users.schema.ts
 │   │       └── @generated/
-│   │           └── server.ts           # CLI output — do not hand-edit
+│   │           └── server.ts           # CLI output, do not hand-edit
 │   └── web/                            # Next.js frontend
 │       └── src/
 │           ├── app/
@@ -59,12 +59,13 @@ trpc-migration/
 [YOUR SECTION — here are the ideas to hit:]
 - In a REST setup, the type safety stops at the controller. Once data leaves as JSON, the frontend is on its own
 - Show the contrast: a REST controller returning a user object, and a frontend fetch call that has to manually assert the type
-- The real danger isn't typos — it's silent drift. A backend developer renames `name` to `displayName`, the build passes, and users see `undefined` in production
+- The real danger isn't typos, it's silent drift. A backend developer renames `name` to `displayName`, the build passes, and users see `undefined` in production
 - This is the problem tRPC solves at the type level, not at runtime
 
-Here's what the "before" looks like:
+Here's what the "before" looks like.
 
-**`apps/server/src/users/users.controller.ts` (REST version)**
+Next, take a look at the REST version of `users.controller.ts`:
+
 ```typescript
 import { Controller, Get, Param } from '@nestjs/common';
 import { UsersService } from './users.service';
@@ -80,7 +81,8 @@ export class UsersController {
 }
 ```
 
-**`apps/web/src/app/page.tsx` (REST version)**
+And the REST version of `page.tsx` on the frontend:
+
 ```typescript
 // The frontend has to manually define what it expects back
 type User = {
@@ -90,7 +92,7 @@ type User = {
 
 async function getUser(id: string): Promise<User> {
   const res = await fetch(`http://localhost:3000/users/${id}`);
-  return res.json() as Promise<User>; // Type assertion — no real guarantee
+  return res.json() as Promise<User>; // Type assertion, no real guarantee
 }
 ```
 
@@ -100,17 +102,19 @@ This is where the drift lives. The `User` type on the frontend is a copy, not a 
 
 ## Monorepo Foundation
 
-First, initialize the workspace. At the root:
+First, create `pnpm-workspace.yaml` at the root:
 
 ```yaml
-# pnpm-workspace.yaml
 packages:
   - apps/*
   - packages/*
 ```
 
+This tells pnpm that `apps/server` and `apps/web` are separate workspace packages with their own `node_modules` and `package.json` files.
+
+Next, create `tsconfig.base.json` at the root:
+
 ```json
-// tsconfig.base.json
 {
   "compilerOptions": {
     "target": "ES2021",
@@ -126,10 +130,11 @@ packages:
 }
 ```
 
-The `@api/*` path alias is what allows the frontend to import types directly from the backend source — `@api/trpc/schema` — without publishing a package. Both apps extend this base config.
+The `@api/*` path alias is what allows the frontend to import types directly from the backend source, without publishing a package. Both apps will extend this base config so the alias resolves consistently across the monorepo.
+
+Finally, update the root `package.json` with the scripts we'll use throughout this guide:
 
 ```json
-// package.json (root scripts)
 {
   "scripts": {
     "types:generate": "npx -y pnpm@latest --dir apps/server exec nestjs-trpc generate",
@@ -139,7 +144,7 @@ The `@api/*` path alias is what allows the frontend to import types directly fro
 }
 ```
 
-We'll come back to these scripts in the type safety section. For now, just know that `verify:types` is the main quality gate for the whole migration.
+`types:generate` runs the `nestjs-trpc` CLI to produce the `AppRouter` type from your backend routers. `typecheck:web` runs `tsc --noEmit` on the Next app. `verify:types` chains both together. We'll come back to these in the type safety section.
 
 ---
 
@@ -154,6 +159,8 @@ pnpm add nestjs-trpc @trpc/server zod superjson
 
 ### `main.ts`
 
+Next, update `main.ts`:
+
 ```typescript
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
@@ -166,7 +173,11 @@ async function bootstrap() {
 bootstrap();
 ```
 
+This is a standard NestJS bootstrap with CORS enabled so the Next.js frontend can reach the API during development. No tRPC-specific changes are needed here; `nestjs-trpc` registers its own HTTP handler internally through the module system.
+
 ### `app.module.ts`
+
+Next, update `app.module.ts`:
 
 ```typescript
 import { Module } from '@nestjs/common';
@@ -189,18 +200,19 @@ import { UsersService } from './users/users.service';
 export class AppModule {}
 ```
 
-`TRPCModule.forRoot` wires tRPC into NestJS. The two options we're setting are `context` — the class responsible for building the per-request context object — and `transformer`, which handles serialization. `superjson` extends JSON to support dates, maps, sets, and undefined values correctly across the wire.
+`TRPCModule.forRoot` wires tRPC into NestJS. The `context` option points to the class responsible for building the per-request context object. The `transformer` option handles serialization: `superjson` extends JSON to correctly handle dates, maps, sets, and undefined values across the wire. Everything else registers the same way as a standard NestJS module, routers and services go in `providers` just like controllers and services do in REST.
 
 ### `app.context.ts`
 
 [YOUR SECTION — here are the ideas to hit:]
-- In REST NestJS, the request object is available automatically via `@Req()` decorators or Guards — you don't have to think about it
-- In tRPC, context is the mechanism that carries per-request data — the raw request, the current user, anything a procedure might need
-- `AppContext` here is intentionally minimal: it just passes `req` and `res` through. Auth decisions happen in middleware, not here
+- In REST NestJS, the request object is available automatically via `@Req()` decorators or Guards, you don't have to think about it
+- In tRPC, context is the mechanism that carries per-request data: the raw request, the current user, anything a procedure might need
+- `AppContext` here is intentionally minimal, it just passes `req` and `res` through. Auth decisions happen in middleware, not here
 - The important mental model: context is not where you guard routes, it's where you make data available to procedures that will do that guarding
 
+Next, create `src/trpc/app.context.ts`:
+
 ```typescript
-// src/trpc/app.context.ts
 import { Injectable } from '@nestjs/common';
 import type { CreateExpressContextOptions } from '@trpc/server/adapters/express';
 
@@ -226,6 +238,8 @@ export class AppContext {
 
 ### `users.schema.ts`
 
+Next, create `src/users/users.schema.ts`:
+
 ```typescript
 import { z } from 'zod';
 
@@ -250,6 +264,8 @@ These schemas serve two purposes: runtime validation via Zod, and type generatio
 
 ### `users.service.ts`
 
+Next, create `src/users/users.service.ts`:
+
 ```typescript
 import { Injectable } from '@nestjs/common';
 import type { CreateUserOutput, GetUserOutput } from './users.schema';
@@ -268,19 +284,20 @@ export class UsersService {
 }
 ```
 
-Notice that the service is completely unchanged from the REST version. The business logic layer doesn't care whether it's being called by a REST controller or a tRPC router — this is intentional, and it's one of the reasons `nestjs-trpc` fits NestJS well. You keep the same layered architecture.
+Notice that this service is completely unchanged from what a REST version would look like. The business logic layer doesn't care whether it's being called by a REST controller or a tRPC router. You keep the same layered architecture you're used to in NestJS.
 
 ### `users.router.ts`
 
 [YOUR SECTION — here are the ideas to hit:]
-- This is the actual migration moment — compare `@Get(':id')` to `@Query(...)` and `@Post()` to `@Mutation(...)`
+- This is the actual migration moment: compare `@Get(':id')` to `@Query(...)` and `@Post()` to `@Mutation(...)`
 - The decorator API looks similar to NestJS REST decorators on purpose, but the key difference is the `input` and `output` Zod schemas attached directly to each procedure
-- `@Input('id')` vs `@Param('id')` — same idea, different decorator
-- The `output` schema is what feeds the CLI generator — without it, the frontend types won't reflect the actual response shape
-- `@UseMiddlewares(ProtectedMiddleware)` on `createUser` — point out that this is a per-procedure guard, and we'll dig into how it works in the next section
+- `@Input('id')` vs `@Param('id')`: same idea, different decorator
+- The `output` schema is what feeds the CLI generator. Without it, the frontend types won't reflect the actual response shape
+- `@UseMiddlewares(ProtectedMiddleware)` on `createUser`: point out that this is a per-procedure guard, and we'll dig into how it works in the next section
+
+Next, create `src/users/users.router.ts`:
 
 ```typescript
-// src/users/users.router.ts
 import { Router, Query, Mutation, Input, UseMiddlewares } from 'nestjs-trpc';
 import { z } from 'zod';
 import { ProtectedMiddleware } from '../trpc/protected.middleware';
@@ -320,7 +337,7 @@ export class UsersRouter {
 In REST NestJS, protecting a route looks like this:
 
 ```typescript
-// REST version — Guard applied at controller level
+// REST version
 @UseGuards(AuthGuard)
 @Post()
 createUser(@Body() dto: CreateUserDto) {
@@ -328,18 +345,19 @@ createUser(@Body() dto: CreateUserDto) {
 }
 ```
 
-In tRPC with `nestjs-trpc`, the equivalent is middleware applied at the procedure level via `@UseMiddlewares`. The mental model is the same — intercept the request before it reaches the handler, check something, either pass it through or throw — but the implementation uses tRPC's context system instead of NestJS's Guard interface.
+In tRPC with `nestjs-trpc`, the equivalent is middleware applied at the procedure level via `@UseMiddlewares`. The mental model is the same: intercept the request before it reaches the handler, check something, then either pass it through or throw. The difference is that the implementation uses tRPC's context system instead of NestJS's Guard interface.
 
 ### `protected.middleware.ts`
 
 [YOUR SECTION — here are the ideas to hit:]
-- Walk through what `MiddlewareOptions` gives you: `ctx` (the context from `AppContext`), and `next` (the function to call if the check passes)
-- The `parseBearerToken` helper is just extracting the token from the `Authorization` header — in a real app this is where you'd verify a JWT
-- The key tRPC pattern: if the check fails, throw `TRPCError` with the appropriate code. If it passes, call `next()` and optionally enrich the context — here we're adding `user` to `ctx`
+- Walk through what `MiddlewareOptions` gives you: `ctx` (the context from `AppContext`) and `next` (the function to call if the check passes)
+- The `parseBearerToken` helper is just extracting the token from the `Authorization` header. In a real app this is where you'd verify a JWT
+- The key tRPC pattern: if the check fails, throw `TRPCError` with the appropriate code. If it passes, call `next()` and optionally enrich the context, here we're adding `user` to `ctx`
 - This context enrichment is the tRPC equivalent of attaching a user to `req.user` in a NestJS Guard, and it flows through to the procedure handler
 
+Next, create `src/trpc/protected.middleware.ts`:
+
 ```typescript
-// src/trpc/protected.middleware.ts
 import { Injectable } from '@nestjs/common';
 import { TRPCError } from '@trpc/server';
 import type { Request } from 'express';
@@ -384,22 +402,21 @@ export class ProtectedMiddleware implements TRPCMiddleware {
 
 ## Generating the AppRouter
 
-After defining routers and output schemas, run the CLI generator from the monorepo root:
+With routers and output schemas in place, run the CLI generator from the monorepo root:
 
 ```bash
 npm run types:generate
 ```
 
-This produces `apps/server/src/@generated/server.ts` — a file that contains the `AppRouter` type derived from your routers and Zod schemas. Do not hand-edit this file. It gets overwritten on every generation.
+This produces `apps/server/src/@generated/server.ts`, a file that contains the `AppRouter` type derived from your routers and Zod schemas. Do not hand-edit this file, it gets overwritten on every generation.
 
-The stable import path for clients is `src/trpc/schema.ts`:
+Next, create `src/trpc/schema.ts` as the stable re-export path for clients:
 
 ```typescript
-// src/trpc/schema.ts
 export type { AppRouter } from '../@generated/server';
 ```
 
-This re-export matters because it gives the frontend a single, stable path to import from (`@api/trpc/schema`) that doesn't change even if the generated file location ever does. Re-run `types:generate` any time you change a Zod `output` schema or add a new router.
+This re-export gives the frontend a single, stable path to import from (`@api/trpc/schema`) that won't change even if the generated file location ever does. Re-run `types:generate` any time you change a Zod `output` schema or add a new router.
 
 ---
 
@@ -414,7 +431,7 @@ pnpm add @trpc/client @trpc/server @trpc/react-query @tanstack/react-query super
 
 ### `tsconfig.json`
 
-The key addition to your existing Next `tsconfig.json` is the `@api/*` path alias pointing back at the server source, alongside extending the base config. Don't replace your full `tsconfig.json` with this — merge these into what `create-next-app` already generated:
+The key addition to your existing Next `tsconfig.json` is the `@api/*` path alias pointing back at the server source, alongside extending the base config. Don't replace your full `tsconfig.json` with this, merge these into what `create-next-app` already generated:
 
 ```json
 {
@@ -430,6 +447,8 @@ The key addition to your existing Next `tsconfig.json` is the `@api/*` path alia
 
 ### `src/utils/trpc.ts`
 
+Next, create `src/utils/trpc.ts`:
+
 ```typescript
 'use client';
 
@@ -439,7 +458,11 @@ import type { AppRouter } from '@api/trpc/schema';
 export const trpc = createTRPCReact<AppRouter>();
 ```
 
+This creates the typed tRPC React client. The `AppRouter` type import via `@api/trpc/schema` is what connects the frontend to the backend's type definitions. Every hook you call through `trpc` will have its input and output types inferred directly from the backend router.
+
 ### `src/app/providers.tsx`
+
+Next, create `src/app/providers.tsx`:
 
 ```typescript
 'use client';
@@ -471,9 +494,40 @@ export function Providers({ children }: { children: React.ReactNode }) {
 }
 ```
 
+`Providers` sets up two things: a React Query `QueryClient` for caching and a tRPC client configured with `httpBatchLink`, which points at the NestJS server and uses `superjson` for serialization, matching the transformer we set on the backend. Both clients are initialized with `useState` so they're created once per render tree. Wrap your root layout with this component so tRPC hooks are available throughout the app.
+
+### `src/app/layout.tsx`
+
+Next, update `src/app/layout.tsx` to wrap children with `Providers`:
+
+```tsx
+import type { Metadata } from 'next';
+import { Providers } from './providers';
+
+export const metadata: Metadata = {
+  title: 'NestJS tRPC Migration',
+};
+
+export default function RootLayout({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  return (
+    <html lang="en">
+      <body>
+        <Providers>{children}</Providers>
+      </body>
+    </html>
+  );
+}
+```
+
+Any component inside `Providers` can now call tRPC hooks. Without this wrapper, hooks like `trpc.users.getUser.useQuery` will throw because the tRPC and React Query contexts won't exist.
+
 ### `src/app/page.tsx`
 
-Compare this to the REST version from earlier. There's no manual type definition, no `as Promise<User>` assertion, and no risk of the type drifting from the backend:
+Next, update `src/app/page.tsx` to consume the tRPC query:
 
 ```tsx
 'use client';
@@ -493,16 +547,15 @@ export default function Home() {
 }
 ```
 
-`data` here is fully typed by `AppRouter`. If `name` doesn't exist on the output schema, TypeScript will tell you before the browser does.
+Compare this to the REST version from earlier. There's no manual `User` type definition, no `as Promise<User>` assertion, and no risk of the type drifting from the backend. `data` is fully typed by `AppRouter`, so if `name` doesn't exist on the output schema, TypeScript will tell you before the browser does.
 
 ---
 
 ## Proving End-to-End Type Safety
 
-This is where the migration pays off. The contract file asserts the expected shape of a procedure's output at compile time:
+Next, create `src/contracts/trpc-getUser-output.contract.ts`:
 
 ```typescript
-// src/contracts/trpc-getUser-output.contract.ts
 import type { inferRouterOutputs } from '@trpc/server';
 import type { AppRouter } from '@api/trpc/schema';
 
@@ -514,7 +567,7 @@ export const _getUserOutputShape: GetUser = {
 };
 ```
 
-This file is not imported anywhere in the app bundle. It exists purely to be typechecked. If the shape of `users.getUser` changes, this file fails `tsc`.
+This file is not imported anywhere in the app bundle. It exists purely to be typechecked. `inferRouterOutputs` extracts the return type of `users.getUser` directly from `AppRouter`, and the `_getUserOutputShape` assignment will fail `tsc` the moment that shape changes on the backend without a matching update here.
 
 ### The schema change demo
 
@@ -538,9 +591,9 @@ npm run types:generate
 npm run typecheck:web
 ```
 
-Without touching `page.tsx` or the contract file, `tsc` will error. `data?.name` is no longer a string — it's `{ firstName: string; lastName: string }`. The contract file also fails because `name: ''` no longer satisfies the new shape.
+Without touching `page.tsx` or the contract file, `tsc` will error. `data?.name` is no longer a string, it's `{ firstName: string; lastName: string }`. The contract file also fails because `name: ''` no longer satisfies the new shape.
 
-`verify:types` composes both steps:
+`verify:types` composes both steps into one command:
 
 ```bash
 npm run verify:types
@@ -553,8 +606,8 @@ Run this after any backend schema change. Run it in CI before merging. The type 
 ## What's Next
 
 [YOUR SECTION — here are the ideas to hit:]
-- Adding more routers follows the exact same pattern — new service, new router, register in `app.module.ts`, regenerate
-- For full CI validation beyond just types, you can chain `types:generate` + both build commands into a single script — `verify:types` is the minimum; adding `nest build` and `next build` gives you a complete pre-merge gate
+- Adding more routers follows the exact same pattern: new service, new router, register in `app.module.ts`, regenerate
+- For full CI validation beyond just types, you can chain `types:generate` with both build commands into a single script. `verify:types` is the minimum; adding `nest build` and `next build` gives you a complete pre-merge gate
 - The `ProtectedMiddleware` pattern scales: as your auth gets more complex, you build on the same context enrichment model rather than rethinking the approach
-- tRPC data channels (subscriptions) are the natural next step once queries and mutations are solid
-- The Zod schemas in `users.schema.ts` can be moved to a shared `packages/` directory if other apps in the monorepo need them — the workspace is already set up for this
+- tRPC subscriptions are the natural next step once queries and mutations are solid
+- The Zod schemas in `users.schema.ts` can be moved to a shared `packages/` directory if other apps in the monorepo need them. The workspace is already set up for this
