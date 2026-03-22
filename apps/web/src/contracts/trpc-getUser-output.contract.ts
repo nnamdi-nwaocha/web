@@ -10,5 +10,5 @@ type GetUser = inferRouterOutputs<AppRouter>['users']['getUser'];
 
 export const _getUserOutputShape: GetUser = {
   id: '',
-  name: { firstName: '', lastName: '' },
+  name: '',
 };

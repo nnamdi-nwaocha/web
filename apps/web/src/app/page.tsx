@@ -9,9 +9,7 @@ export default function Home() {
     return <p>Loading...</p>;
   }
 
-  const displayName = data
-    ? `${data.name.firstName} ${data.name.lastName}`
-    : '';
+  const displayName = data?.name ?? '';
 
   return (
     <div style={{ padding: '2rem' }}>

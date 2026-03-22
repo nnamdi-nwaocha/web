@@ -8,7 +8,7 @@ export class UsersService {
   findById(id: string): GetUserOutput {
     return {
       id,
-      name: { firstName: 'John', lastName: 'Doe' },
+      name: 'John Doe',
     };
   }
 
