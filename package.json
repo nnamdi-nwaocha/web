@@ -4,9 +4,14 @@
   "main": "index.js",
   "scripts": {
     "types:generate": "npx -y pnpm@latest --dir apps/server exec nestjs-trpc generate",
+    "typecheck:web": "npx -y pnpm@latest --dir apps/web run typecheck",
+    "typecheck:web:watch": "npx -y pnpm@latest --dir apps/web run typecheck:watch",
+    "dev:web:strict": "npx -y pnpm@latest --dir apps/web run dev:strict",
+    "verify:types": "npm run types:generate && npm run typecheck:web",
     "build:server": "npx -y pnpm@latest --dir apps/server run build",
     "build:web": "npx -y pnpm@latest --dir apps/web run build",
-    "verify:contracts": "npm run types:generate && npm run build:server && npm run build:web"
+    "verify:contracts": "npm run types:generate && npm run build:server && npm run build:web",
+    "verify:all": "npm run verify:types && npm run build:server && npm run build:web"
   },
   "keywords": [],
   "author": "",

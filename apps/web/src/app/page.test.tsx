@@ -30,7 +30,10 @@ describe('Home page', () => {
 
   it('renders user name when query resolves', () => {
     vi.mocked(trpc.users.getUser.useQuery).mockReturnValue({
-      data: { id: '1', name: 'John Doe' },
+      data: {
+        id: '1',
+        name: { firstName: 'John', lastName: 'Doe' },
+      },
       isLoading: false,
     } as ReturnType<typeof trpc.users.getUser.useQuery>);
 

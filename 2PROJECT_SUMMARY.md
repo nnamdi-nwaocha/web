@@ -35,6 +35,7 @@ This project is a monorepo that demonstrates a minimal, working migration founda
   - `users.getUser` query
   - `users.createUser` mutation
 - Generated `AppRouter` in `src/@generated/server.ts` and re-exported it from `trpc/schema.ts` (single stable import path for `@api/trpc/schema`)
+- **Zod `output` on procedures** (`users.schema.ts`): after `nestjs-trpc generate`, the generated router includes `.output(...)`, so the Next client’s `data` shape matches the API (e.g. `name` is `{ firstName, lastName }`, not a plain string). Change the schema, regenerate, and `next build` should fail if the UI still assumes the old shape.
 - Added authorization middleware for protected procedures:
   - `users.getUser` stays public
   - `users.createUser` uses `ProtectedMiddleware`
@@ -60,7 +61,7 @@ This is the key migration bridge for NestJS teams. In REST, this role is usually
 - Added a tRPC React client utility typed with backend `AppRouter`
 - Added app-level providers for React Query + tRPC
 - Updated homepage to call `trpc.users.getUser.useQuery({ id: '1' })`
-- Rendered `John Doe` from backend response
+- Renders display name from structured `name.firstName` / `name.lastName` (matches `getUserOutputSchema`)
 
 ## Key files
 
@@ -75,34 +76,46 @@ This is the key migration bridge for NestJS teams. In REST, this role is usually
   - `apps/server/src/trpc/protected.middleware.spec.ts`
   - `apps/server/src/users/users.router.ts`
   - `apps/server/src/users/users.service.ts`
+  - `apps/server/src/users/users.schema.ts` (Zod input/output contracts shared with codegen)
   - `apps/server/src/trpc/schema.ts` (re-exports `AppRouter` from `@generated/server`)
   - `apps/server/src/@generated/server.ts` (CLI output; do not edit by hand)
   - `apps/server/test/app.e2e-spec.ts`
 - Frontend:
   - `apps/web/src/utils/trpc.ts`
+  - `apps/web/src/contracts/trpc-getUser-output.contract.ts` (compile-time shape check for `getUser`)
   - `apps/web/src/app/providers.tsx`
   - `apps/web/src/app/page.tsx`
   - `apps/web/src/app/page.test.tsx`
   - `apps/web/tsconfig.json`
   - `apps/web/vitest.config.ts`
   - `apps/web/vitest.setup.ts`
-- Quality gate scripts:
-  - `package.json` (`types:generate`, `build:server`, `build:web`, `verify:contracts`)
+- Quality gate scripts (monorepo **root** — works without global `pnpm`):
+  - `npm run types:generate` — refresh `AppRouter` after backend Zod/router changes
+  - `npm run typecheck:web` — fast `tsc --noEmit` on the Next app (catches client/type drift immediately)
+  - `npm run typecheck:web:watch` — same, in watch mode (pair with `next dev` in another terminal)
+  - `npm run dev:web:strict` — **single terminal**: `next dev` + `tsc --watch` together (types break as you code)
+  - `npm run verify:types` — `types:generate` + `typecheck:web` (quick contract check)
+  - `npm run verify:all` — `verify:types` + server build + `next build`
+  - `npm run verify:contracts` — generate + server build + `next build` (full CI-style)
 
 ## How to run
 
-From separate terminals:
+### Day-to-day (recommended: types fail fast while you code)
 
-1. Backend
-  - `cd apps/server`
-  - `npx -y pnpm@latest run start:dev`
-2. Frontend
-  - `cd apps/web`
-  - `npx -y pnpm@latest run dev`
+From monorepo **root**:
+
+- **One terminal — backend:** `cd apps/server` then `npx -y pnpm@latest run start:dev`
+- **One terminal — frontend with live typecheck:** `npm run dev:web:strict`  
+  (or run `npm run typecheck:web:watch` alongside plain `cd apps/web && npx -y pnpm@latest run dev`)
+
+### Minimal (no watch typecheck)
+
+1. Backend: `cd apps/server` → `npx -y pnpm@latest run start:dev`
+2. Frontend: `cd apps/web` → `npx -y pnpm@latest run dev`
 
 Then open:
 
-- `http://localhost:3001`
+- `http://localhost:3001` (or `3000` if nothing else is using it)
 
 Expected result:
 
@@ -135,13 +148,16 @@ Expected result:
 
 ### Contract/build gate
 
-- Root verification command:
-  - `npm run verify:contracts`
-- This runs:
-  1. `types:generate` (`nestjs-trpc` CLI generation)
-  2. `build:server`
-  3. `build:web`
-- This provides a single CI-friendly check that schema generation and both builds remain in sync.
+- **`npm run verify:types`** — regenerate + `tsc --noEmit` on the web app (fast; catches `AppRouter` vs UI drift without a full Next production build).
+- **`npm run verify:contracts`** — regenerate + Nest build + `next build` (full CI-style).
+- **`npm run verify:all`** — `verify:types` + server build + `next build` (types first, then full builds).
+
+### Proving output type-safety (article demo)
+
+1. Change `getUserOutputSchema` in `users.schema.ts` (e.g. rename or restructure `name`).
+2. From repo **root:** `npm run types:generate`
+3. Without fixing the UI or `src/contracts/trpc-getUser-output.contract.ts`, run **`npm run typecheck:web`** or **`npm run build:web`**.
+4. Expect TypeScript errors until `page.tsx` and the contract file match the new Zod output.
 
 ## Notes
 

@@ -37,7 +37,7 @@ describe('tRPC auth behavior (e2e)', () => {
         result: {
           data: {
             id: '1',
-            name: 'John Doe',
+            name: { firstName: 'John', lastName: 'Doe' },
           },
         },
       });

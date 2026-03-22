@@ -14,17 +14,20 @@ import superjson from "superjson";
 
 const t = initTRPC.create({ transformer: superjson });
 const publicProcedure = t.procedure;
+import { getUserOutputSchema, createUserOutputSchema } from "../users/users.schema";
 
 const appRouter = t.router({
   users: t.router({
     getUser: publicProcedure
       .input(z.object({ id: z.string() }))
+      .output(getUserOutputSchema)
       .query(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any),
     createUser: publicProcedure
       .input(z.object({
       username: z.string().min(3),
       email: z.string().email(),
     }))
+      .output(createUserOutputSchema)
       .mutation(async () => "PLACEHOLDER_DO_NOT_REMOVE" as any)
     })
 });
